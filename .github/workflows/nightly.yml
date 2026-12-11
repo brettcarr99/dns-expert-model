@@ -5,9 +5,7 @@ name: Nightly — Tier B (Corpus Sync + Eval)
 # code to execute on the persistent machine with write access to the DB.
 # Only schedule, workflow_dispatch, and push to main are permitted.
 on:
-  schedule:
-    - cron: '0 2 * * *'   # 02:00 UTC daily
-  workflow_dispatch:        # manual trigger from GitHub UI or gh CLI
+  workflow_dispatch:        # manual trigger from GitHub UI or gh CLI, or Hermes cron at 02:00 UTC
   push:
     branches: [main]
     paths:
