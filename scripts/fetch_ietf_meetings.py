@@ -20,6 +20,17 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Ensure user site-packages are in path (handles cases where the background
+# shell resolves python3 to a different interpreter than the foreground one)
+import site as _site
+_user_site = _site.getusersitepackages() if hasattr(_site, 'getusersitepackages') else None
+if _user_site and _user_site not in sys.path:
+    sys.path.insert(0, _user_site)
+# Also check the common macOS pip3 user install path explicitly
+_mac_pip_path = str(Path.home() / 'Library/Python' / f'{sys.version_info.major}.{sys.version_info.minor}' / 'lib/python/site-packages')
+if Path(_mac_pip_path).exists() and _mac_pip_path not in sys.path:
+    sys.path.insert(0, _mac_pip_path)
+
 try:
     from youtube_transcript_api import YouTubeTranscriptApi
     HAS_YT_API = True
@@ -156,6 +167,25 @@ def _safe_stem(docname: str, material_type: str) -> str:
     return docname
 
 
+OLD_PROCEEDINGS_CUTOFF = 97   # IETF 90-96 use www.ietf.org/proceedings/ URL scheme
+
+
+def _download_url_for_material(docname: str, meeting_num: int, rev_str: str) -> str:
+    """Return the correct download URL depending on meeting era."""
+    if meeting_num < OLD_PROCEEDINGS_CUTOFF:
+        # Old scheme: www.ietf.org/proceedings/{num}/minutes/{docname}
+        # or         www.ietf.org/proceedings/{num}/{docname}
+        mtype = _material_type(docname)
+        if mtype == 'minutes':
+            return f'https://www.ietf.org/proceedings/{meeting_num}/minutes/{docname}'
+        elif mtype == 'agenda':
+            return f'https://www.ietf.org/proceedings/{meeting_num}/agenda/{docname}'
+        else:
+            # Slides from this era rarely render as text — skip gracefully
+            return f'https://www.ietf.org/proceedings/{meeting_num}/{docname}'
+    return f'{API_BASE}/meeting/{meeting_num}/materials/{docname}-{rev_str}'
+
+
 def download_material(docname: str, meeting_num: int, wg: str,
                       dest_dir: Path, date: str) -> bool:
     """Download a text material from DataTracker. Returns True if newly saved."""
@@ -178,7 +208,7 @@ def download_material(docname: str, meeting_num: int, wg: str,
         except (ValueError, TypeError):
             rev_str = str(rev).zfill(2)
 
-        dl_url = f'{API_BASE}/meeting/{meeting_num}/materials/{docname}-{rev_str}'
+        dl_url = _download_url_for_material(docname, meeting_num, rev_str)
         text = _get_text(dl_url)
         time.sleep(DOWNLOAD_DELAY)
 
@@ -188,7 +218,11 @@ def download_material(docname: str, meeting_num: int, wg: str,
         return True
 
     except Exception as e:
-        print(f'      ✗ {docname}: {e}')
+        err = str(e)
+        if '404' in err and meeting_num < OLD_PROCEEDINGS_CUTOFF:
+            pass  # Old proceedings — agenda/slides may not exist at this URL, skip silently
+        else:
+            print(f'      ✗ {docname}: {e}')
         return False
 
 

@@ -22,6 +22,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Fetch new IETF meeting materials (DataTracker + YouTube transcripts)
+        id: meeting_fetch
+        run: |
+          cd ~/dns-experts
+          # Use /usr/bin/python3 — youtube-transcript-api is installed there via pip3
+          /usr/bin/python3 scripts/fetch_ietf_meetings.py --recent 3 2>&1 | tee /tmp/dns_expert_meeting_fetch.log
+          NEW_FILES=$(python3 -c "import json; d=json.load(open('/tmp/dns_expert_meeting_fetch.log')); print(d.get('new_txt',0)+d.get('new_transcripts',0))" 2>/dev/null || echo "0")
+          NEW_MEETINGS=$(python3 -c "import json; d=json.load(open('/tmp/dns_expert_meeting_fetch.log')); print(','.join(str(n) for n in d.get('new_meetings',[])))" 2>/dev/null || echo "")
+          echo "new_files=$NEW_FILES" >> $GITHUB_OUTPUT
+          echo "new_meetings=$NEW_MEETINGS" >> $GITHUB_OUTPUT
+
+      - name: Sync meeting materials into DB
+        id: meeting_sync
+        run: |
+          cd ~/dns-experts
+          OLLAMA_HOST=http://127.0.0.1:11434 .venv/bin/python sync_meetings.py 2>&1 | tee /tmp/dns_expert_meeting_sync.log
+          NEW_CHUNKS=$(grep -oE '^[0-9]+ new meeting chunks' /tmp/dns_expert_meeting_sync.log | grep -oE '^[0-9]+' || echo "0")
+          echo "new_chunks=$NEW_CHUNKS" >> $GITHUB_OUTPUT
+
       - name: Fetch new mailing list messages (IMAP + RIPE)
         id: disc_fetch
         run: |
@@ -131,6 +150,11 @@ jobs:
         env:
           SMOKE_SUMMARY:   ${{ steps.smoke.outputs.summary }}
           SMOKE_OUTCOME:   ${{ steps.smoke.outcome }}
+          MEETING_NEW_FILES:   ${{ steps.meeting_fetch.outputs.new_files }}
+          MEETING_NEW_MEETINGS: ${{ steps.meeting_fetch.outputs.new_meetings }}
+          MEETING_NEW_CHUNKS:  ${{ steps.meeting_sync.outputs.new_chunks }}
+          MEETING_FETCH_OUTCOME: ${{ steps.meeting_fetch.outcome }}
+          MEETING_SYNC_OUTCOME:  ${{ steps.meeting_sync.outcome }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DISC_FETCHED:    ${{ steps.disc_fetch.outputs.fetched }}
           DISC_NEW_MSGS:   ${{ steps.disc_sync.outputs.new_msgs }}
@@ -161,6 +185,8 @@ jobs:
 
           # Collect step outcomes
           outcomes = {
+              'Meeting fetch': os.environ.get('MEETING_FETCH_OUTCOME', 'unknown'),
+              'Meeting sync':  os.environ.get('MEETING_SYNC_OUTCOME', 'unknown'),
               'Smoke test':    os.environ.get('SMOKE_OUTCOME', 'unknown'),
               'Disc fetch':    os.environ.get('DISC_FETCH_OUTCOME', 'unknown'),
               'Disc sync':     os.environ.get('DISC_SYNC_OUTCOME', 'unknown'),
@@ -204,6 +230,18 @@ jobs:
               except Exception:
                   return raw
 
+          def _format_new_meetings(raw: str) -> str:
+              """Format new meeting numbers as a bold/caps alert."""
+              if not raw or not raw.strip():
+                  return ''
+              nums = [n.strip() for n in raw.split(',') if n.strip()]
+              if not nums:
+                  return ''
+              lines = ['*** NEW IETF MEETING ADDED ***']
+              for n in nums:
+                  lines.append(f'  >>> IETF {n} materials and transcripts now indexed <<<')
+              return '\n          '.join(lines) + '\n'
+
           def _format_smoke(raw_summary: str) -> str:
               """Read smoke test JSON log and format per-test results."""
               try:
@@ -228,7 +266,9 @@ jobs:
           ─── Smoke test ({os.environ.get('SMOKE_SUMMARY', 'unknown')}) ──────────
           {_format_smoke(os.environ.get('SMOKE_SUMMARY', ''))}
 
+          {_format_new_meetings(os.environ.get('MEETING_NEW_MEETINGS', ''))}
           ─── Corpus ──────────────────────────────────
+          New meeting chunks: {os.environ.get('MEETING_NEW_CHUNKS', '0')} ({os.environ.get('MEETING_NEW_FILES', '0')} new files)
           New list msgs:  {os.environ.get('DISC_NEW_MSGS', '0')} indexed ({os.environ.get('DISC_FETCHED', '0')} fetched via IMAP)
           {_format_per_list(os.environ.get('DISC_PER_LIST', ''))}
           New RFCs:      {os.environ.get('SYNC_NEW_RFCS', 'unknown')}
