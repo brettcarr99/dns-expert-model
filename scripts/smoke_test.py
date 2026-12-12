@@ -51,10 +51,11 @@ def record(name, passed, detail=''):
 
 
 # ── 1. Unit tests ─────────────────────────────────────────────────────────────
-print('\n[1/5] Unit tests (pytest)')
+print('\n[1/6] Unit tests (pytest)')
 try:
+    # Use /usr/bin/python3 — has pytest installed; Homebrew/Hermes python3.14 does not
     rc, out = run(
-        ['python3', '-m', 'pytest', 'tests/', '-v', '--tb=short', '-q'],
+        ['/usr/bin/python3', '-m', 'pytest', 'tests/', '-v', '--tb=short', '-q'],
         timeout=60,
     )
     passed_line = next((l for l in out.splitlines() if 'passed' in l or 'failed' in l or 'error' in l), '')
@@ -63,8 +64,35 @@ except Exception as e:
     record('unit_tests', False, traceback.format_exc())
 
 
-# ── 2. Release artifact download & decrypt ────────────────────────────────────
-print('\n[2/5] Release artifact download & decrypt')
+# ── 2. Release freshness check ────────────────────────────────────────────────
+print('\n[2/6] Release freshness check')
+try:
+    import json as _json
+    from datetime import datetime, timezone, timedelta
+
+    latest_url = 'https://api.github.com/repos/brettcarr99/dns-expert-model/releases/latest'
+    req = urllib.request.Request(latest_url, headers={'User-Agent': 'dns-expert-smoke'})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        release_data = _json.loads(r.read().decode())
+
+    tag          = release_data.get('tag_name', '')
+    published_at = release_data.get('published_at', '')
+    expected_tag = f"v{datetime.now(timezone.utc).strftime('%Y.%m.%d')}"
+    published_dt = datetime.fromisoformat(published_at.replace('Z', '+00:00')) if published_at else None
+    age_hours    = (datetime.now(timezone.utc) - published_dt).total_seconds() / 3600 if published_dt else 999
+
+    tag_ok = (tag == expected_tag)
+    age_ok = (age_hours < 24)
+
+    detail = f"tag={tag} (expected {expected_tag}), published {age_hours:.1f}h ago"
+    record('release_freshness', tag_ok and age_ok, detail)
+
+except Exception as e:
+    record('release_freshness', False, traceback.format_exc())
+
+
+# ── 3. Release artifact download & decrypt ────────────────────────────────────
+print('\n[3/6] Release artifact download & decrypt')
 tmp_dat = Path(tempfile.mktemp(suffix='.dat'))
 tmp_db  = Path(tempfile.mktemp(suffix='.db'))
 try:
@@ -93,7 +121,7 @@ except Exception as e:
 
 
 # ── 3. DB integrity ───────────────────────────────────────────────────────────
-print('\n[3/5] DB integrity check')
+print('\n[4/6] DB integrity check')
 try:
     from dns_expert.knowledge.db import KnowledgeDB
     db = KnowledgeDB(db_path=tmp_db)
@@ -125,7 +153,7 @@ except Exception as e:
 
 
 # ── 4. RAG query (live Ollama) ────────────────────────────────────────────────
-print('\n[4/5] RAG query test (live Ollama)')
+print('\n[5/6] RAG query test (live Ollama)')
 try:
     ollama_env = {'OLLAMA_HOST': 'http://127.0.0.1:11434'}
     rc, out = run(
@@ -149,7 +177,7 @@ except Exception as e:
 
 
 # ── 5. Update command ─────────────────────────────────────────────────────────
-print('\n[5/5] dns-expert update command')
+print('\n[6/6] dns-expert update command')
 try:
     rc, out = run(
         [str(VENV_PY), '-m', 'dns_expert.cli', 'update'],
