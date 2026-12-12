@@ -40,6 +40,8 @@ dependencies = [
     # Optional at runtime (cli.py falls back to plain input()), declared here so the
     # full REPL experience is available out-of-the-box.
     "prompt-toolkit>=3.0.0",
+    # youtube-transcript-api: fetch auto-generated captions from IETF YouTube recordings.
+    "youtube-transcript-api>=0.6.0",
 ]
 
 [project.optional-dependencies]
