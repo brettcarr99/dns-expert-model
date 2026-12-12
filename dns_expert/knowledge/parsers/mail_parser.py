@@ -38,8 +38,8 @@ class MailParser:
                 if max_count and count >= max_count:
                     return
 
-        # Process .txt.gz archives
-        for gz_file in sorted(list_dir.glob("*.txt.gz")):
+        # Process .txt.gz and .mbox.gz archives
+        for gz_file in sorted(list_dir.glob("*.txt.gz")) + sorted(list_dir.glob("*.mbox.gz")):
             chunks = self.parse_gz_archive(gz_file, list_name)
             for c in chunks:
                 yield c
