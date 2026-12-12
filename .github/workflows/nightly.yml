@@ -120,7 +120,7 @@ jobs:
           if gh release create "$VERSION" ~/dns-experts/dns_knowledge.dat \
             --title "$VERSION — nightly corpus update" \
             --notes "Automated nightly corpus sync. Total chunks: ${TOTAL}. See corpus_manifest.json for full source details." \
-            --latest 2>/dev/null; then
+            --latest; then
             echo "tag=$VERSION (new release)" >> $GITHUB_OUTPUT
           else
             # Release already exists for today (re-run)
