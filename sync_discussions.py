@@ -85,6 +85,31 @@ def iter_mbox_gz(file_path: Path, list_name: str, mail_parser: MailParser):
     yield from mail_parser.parse_gz_archive(file_path, list_name)
 
 
+# ── Embed + insert helper ─────────────────────────────────────────────────────
+
+EMBED_CHAR_LIMIT = 2000  # nomic-embed-text context window is 2048 tokens
+EMBED_RETRIES    = 3
+
+
+def _embed_and_insert(chunk: dict, client: OllamaClient,
+                      db: KnowledgeDB, existing_ids: set) -> bool:
+    """Embed a chunk (with truncation) and insert into DB. Returns True on success."""
+    text = chunk['content'][:EMBED_CHAR_LIMIT]
+    for attempt in range(1, EMBED_RETRIES + 1):
+        try:
+            chunk['embedding'] = client.get_embedding(text)
+            db.insert_chunks_batch([chunk])
+            existing_ids.add(chunk['source_id'])
+            return True
+        except Exception as e:
+            if attempt < EMBED_RETRIES:
+                wait = 2 ** attempt
+                time.sleep(wait)
+            else:
+                return False
+    return False
+
+
 # ── Main sync logic ────────────────────────────────────────────────────────────
 
 def sync_discussions(dry_run: bool = False, cutoff_year: int = DEFAULT_CUTOFF_YEAR):
@@ -111,6 +136,8 @@ def sync_discussions(dry_run: bool = False, cutoff_year: int = DEFAULT_CUTOFF_YE
     print(f'✓ DB opened — {len(existing_ids)} existing discussion source_ids\n')
 
     mail_parser = MailParser(DISCUSSIONS_DIR)
+    # Narrow type for use inside loops (assert above already guarantees this)
+    _client: OllamaClient = client  # type: ignore[assignment]
 
     total_new          = 0
     total_skipped_dup  = 0
@@ -156,14 +183,11 @@ def sync_discussions(dry_run: bool = False, cutoff_year: int = DEFAULT_CUTOFF_YE
                         new_this_list += 1
                         existing_ids.add(sid)
                         continue
-                    try:
-                        chunk['embedding'] = client.get_embedding(chunk['content'])
-                        db.insert_chunks_batch([chunk])
-                        existing_ids.add(sid)
+                    if _embed_and_insert(chunk, _client, db, existing_ids):
                         new_this_list += 1
-                    except Exception as e:
+                    else:
                         fail_this_list += 1
-                        print(f'    ✗ Embed/insert failed for {sid}: {e}')
+                        print(f'    ✗ Failed: {sid}')
 
             # --- Process .txt.gz / .mbox.gz archives ---
             if gz_files:
@@ -182,14 +206,11 @@ def sync_discussions(dry_run: bool = False, cutoff_year: int = DEFAULT_CUTOFF_YE
                         new_this_list += 1
                         existing_ids.add(sid)
                         continue
-                    try:
-                        chunk['embedding'] = client.get_embedding(chunk['content'])
-                        db.insert_chunks_batch([chunk])
-                        existing_ids.add(sid)
+                    if _embed_and_insert(chunk, _client, db, existing_ids):
                         new_this_list += 1
-                    except Exception as e:
+                    else:
                         fail_this_list += 1
-                        print(f'    ✗ Embed/insert failed for {sid}: {e}')
+                        print(f'    ✗ Failed: {sid}')
 
             total_new         += new_this_list
             total_skipped_dup += dup_this_list
