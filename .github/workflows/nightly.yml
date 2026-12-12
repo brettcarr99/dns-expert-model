@@ -22,6 +22,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Fetch new mailing list messages (IMAP + RIPE)
+        id: disc_fetch
+        run: |
+          cd ~/dns-experts
+          # IETF lists via anonymous IMAP (imap.ietf.org:993)
+          python3 scripts/fetch_ietf_imap.py --since 2023-01-01 2>&1 | tee /tmp/dns_expert_disc_fetch.log
+          # RIPE dns-wg: re-download the full current mbox (Mailman 3, always up to date)
+          curl -sf -L -o discussions/ripe/dns-wg/dns-wg@ripe.net-full-current.mbox.gz \
+            https://mailman.ripe.net/archives/list/dns-wg@ripe.net/export/dns-wg@ripe.net.mbox.gz \
+            && echo "RIPE mbox updated" || echo "RIPE mbox download failed (non-fatal)"
+          DISC_FETCHED=$(grep -oE '[0-9]+ new .eml' /tmp/dns_expert_disc_fetch.log | awk '{s+=$1} END{print s+0}')
+          echo "fetched=$DISC_FETCHED" >> $GITHUB_OUTPUT
+
+      - name: Sync mailing list discussions into DB
+        id: disc_sync
+        run: |
+          cd ~/dns-experts
+          OLLAMA_HOST=http://127.0.0.1:11434 .venv/bin/python sync_discussions.py 2>&1 | tee /tmp/dns_expert_disc_sync.log
+          NEW_MSGS=$(grep -oE '^[0-9]+ new messages indexed' /tmp/dns_expert_disc_sync.log | grep -oE '^[0-9]+' || echo "0")
+          echo "new_msgs=$NEW_MSGS" >> $GITHUB_OUTPUT
+
       - name: Run incremental RFC sync
         id: sync
         run: |
@@ -92,6 +113,8 @@ jobs:
         if: always()
         env:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DISC_FETCHED:    ${{ steps.disc_fetch.outputs.fetched }}
+          DISC_NEW_MSGS:   ${{ steps.disc_sync.outputs.new_msgs }}
           SYNC_ADDED:    ${{ steps.sync.outputs.added }}
           SYNC_NEW_RFCS: ${{ steps.sync.outputs.new_rfcs }}
           SYNC_MAX_RFC:  ${{ steps.sync.outputs.max_rfc }}
@@ -99,6 +122,8 @@ jobs:
           EVAL_RESULT:   ${{ steps.eval.outputs.result }}
           RELEASE_TAG:   ${{ steps.release.outputs.tag }}
           SYNC_OUTCOME:    ${{ steps.sync.outcome }}
+          DISC_FETCH_OUTCOME: ${{ steps.disc_fetch.outcome }}
+          DISC_SYNC_OUTCOME:  ${{ steps.disc_sync.outcome }}
           EVAL_OUTCOME:    ${{ steps.eval.outcome }}
           ENCRYPT_OUTCOME: ${{ steps.encrypt.outcome }}
           RELEASE_OUTCOME: ${{ steps.release.outcome }}
@@ -116,6 +141,8 @@ jobs:
 
           # Collect step outcomes
           outcomes = {
+              'Disc fetch':    os.environ.get('DISC_FETCH_OUTCOME', 'unknown'),
+              'Disc sync':     os.environ.get('DISC_SYNC_OUTCOME', 'unknown'),
               'RFC sync':      os.environ.get('SYNC_OUTCOME', 'unknown'),
               'Eval suite':    os.environ.get('EVAL_OUTCOME', 'unknown'),
               'Re-encrypt':    os.environ.get('ENCRYPT_OUTCOME', 'unknown'),
@@ -152,6 +179,7 @@ jobs:
           {step_lines}
 
           ─── Corpus ──────────────────────────────────
+          New list msgs:  {os.environ.get('DISC_NEW_MSGS', 'unknown')} indexed ({os.environ.get('DISC_FETCHED', '0')} fetched)
           New RFCs:      {os.environ.get('SYNC_NEW_RFCS', 'unknown')}
           New chunks:    {os.environ.get('SYNC_ADDED', 'unknown')}
           Current to:    {os.environ.get('SYNC_MAX_RFC', 'unknown')}
