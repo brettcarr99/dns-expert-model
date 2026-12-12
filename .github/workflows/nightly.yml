@@ -290,7 +290,11 @@ jobs:
           {os.environ.get('RUN_URL', 'https://github.com/brettcarr99/dns-expert-model/actions')}
           """)
 
-          subject = f"DNS-Expert nightly: {overall} — {now}"
+          new_meetings_list = [n.strip() for n in os.environ.get('MEETING_NEW_MEETINGS','').split(',') if n.strip()]
+          if new_meetings_list:
+              subject = f"🆕 NEW IETF MEETING — DNS-Expert nightly: {overall} — {now}"
+          else:
+              subject = f"DNS-Expert nightly: {overall} — {now}"
 
           msg = MIMEText(body)
           msg['Subject'] = subject
