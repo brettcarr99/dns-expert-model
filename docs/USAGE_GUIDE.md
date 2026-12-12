@@ -119,9 +119,11 @@ Decrypting...
 
 The knowledge base covers:
 - All DNS-relevant RFCs (updated nightly from rfc-editor.org)
-- IETF dnsop, dd, and dns-privacy mailing lists
-- DNS-OARC operations list
-- RIPE NCC dns-wg list
+- IETF dnsop, dd, and dns-privacy mailing lists (Jan 2023–present, updated nightly via IMAP)
+- DNS-OARC operations list (2016–present, updated nightly)
+- RIPE NCC dns-wg list (2016–present, updated nightly)
+- **IETF meeting minutes, agendas, and slides** for dnsop, deleg, dnssd, add, dprive, and dane — IETF 90 (2014) through IETF 127 (Nov 2026), updated nightly as new meetings are published
+- **IETF session YouTube transcripts** — full verbatim transcripts for dnsop, deleg, and dnssd sessions, IETF 121 onwards (earlier meetings being progressively added)
 
 **To stay current automatically**, add a daily cron job:
 ```bash
@@ -173,3 +175,30 @@ dns-expert> /vendor coredns
 [+] Knowledge retrieval restricted to: COREDNS
 dns-expert[coredns]> How do I configure DNS-over-TLS (DoT) upstream forwarding with TLS verification?
 ```
+
+---
+
+### Scenario E: Querying IETF Meeting Content
+
+Ask about specific meetings or WG sessions — the knowledge base contains minutes, agendas, slides, and (for recent meetings) full session transcripts:
+
+```bash
+# What happened at a specific meeting
+dns-expert ask "What was discussed at IETF 121 DNSOP?"
+
+# Full summary of all DNS activity at the most recent IETF
+dns-expert ask "Give me a full summary of all DNS WG activities at IETF 127"
+
+# What was presented on a specific topic
+dns-expert ask "What was presented at the IETF 124 DELEG WG meeting?"
+
+# Track a draft across meetings
+dns-expert ask "What drafts were discussed in DNSOP at the last three IETF meetings?"
+
+# Deep-dive from transcripts
+dns-expert ask "What did people actually say about DNSSEC key rollover at IETF 126 DNSOP?"
+```
+
+**Coverage:** Minutes and agendas for IETF 90–127 (2014–2026). Full YouTube transcripts available for IETF 121, 125, 126, and 127 sessions (dnsop, deleg, dnssd). Earlier transcripts are being progressively added.
+
+When new IETF meetings conclude, the nightly run automatically detects and indexes them — you'll receive a `🆕 NEW IETF MEETING` notification in your nightly email.

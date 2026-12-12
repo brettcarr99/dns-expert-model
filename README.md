@@ -6,7 +6,7 @@
 
 **DNS-Expert** is an offline-capable, high-performance local AI assistant and retrieval system designed specifically for **DNS engineers, network operators, and protocol developers**.
 
-It runs entirely on local hardware using **Ollama** within a strict **16GB RAM budget**, integrating a pre-indexed embedded knowledge base of all DNS RFCs, major DNS software documentation (BIND 9, PowerDNS, Knot, Unbound, NSD, CoreDNS, dnsdist, etc.), and a decade of DNS mailing list archives.
+It runs entirely on local hardware using **Ollama** within a strict **16GB RAM budget**, integrating a pre-indexed embedded knowledge base of all DNS RFCs, major DNS software documentation (BIND 9, PowerDNS, Knot, Unbound, NSD, CoreDNS, dnsdist, etc.), DNS mailing list archives, and **IETF meeting minutes, agendas, slides, and YouTube session transcripts** going back to IETF 90 (2014).
 
 ---
 
@@ -44,12 +44,13 @@ dig +dnssec example.com @8.8.8.8 | dns-expert debug "Why is this returning SERVF
 4. **Hybrid Search (BM25 + Dense Vectors)**: Reciprocal Rank Fusion (RRF) guarantees exact keyword accuracy for RFC numbers and config directives combined with semantic conceptual matching.
 5. **Memory-Conscious (< 16 GB RAM)**: Uses ~6.5 GB RAM total, leaving >8 GB free for your OS and development tools.
 6. **100% Private & Air-Gapped**: Runs entirely on `localhost`. Zero data or telemetry sent externally.
+7. **IETF Meeting Intelligence**: Query minutes, agendas, slides, and full session transcripts from all DNS WG meetings (dnsop, deleg, dnssd, add, dprive, dane) going back to IETF 90 (2014). Ask "What was discussed at IETF 121 DNSOP?" or "Summarise all DNS activity at the most recent IETF meeting."
 
 ---
 
 ## 🔄 Keeping the Knowledge Base Up to Date
 
-The knowledge base (`dns_knowledge.dat`) is updated nightly — new DNS RFCs and mailing list discussions from dnsop, dd, dns-privacy, dns-oarc, and ripe/dns-wg are indexed automatically each night at 02:00 UTC and published as a [GitHub Release](https://github.com/brettcarr99/dns-expert-model/releases/latest).
+The knowledge base (`dns_knowledge.dat`) is updated nightly — new DNS RFCs, mailing list discussions, and IETF meeting materials are indexed automatically each night at 02:00 UTC and published as a [GitHub Release](https://github.com/brettcarr99/dns-expert-model/releases/latest).
 
 **Your local copy is static until you update it.** Run this any time to pull the latest:
 
