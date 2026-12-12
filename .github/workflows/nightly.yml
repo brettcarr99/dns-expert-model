@@ -111,9 +111,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Send status email
+      - name: End-to-end smoke test
+        id: smoke
         if: always()
+        run: |
+          cd ~/dns-experts
+          OLLAMA_HOST=http://127.0.0.1:11434 python3 scripts/smoke_test.py 2>&1 | tee /tmp/dns_expert_smoke_run.log
+          SMOKE_RC=${PIPESTATUS[0]}
+          SMOKE_SUMMARY=$(python3 -c "
+          import json
+          d = json.load(open('/tmp/dns_expert_smoke.log'))
+          print(f\"{d['passed']}/{d['total']} passed\")
+          " 2>/dev/null || echo "unknown")
+          echo "summary=$SMOKE_SUMMARY" >> $GITHUB_OUTPUT
+          echo "passed=$([ $SMOKE_RC -eq 0 ] && echo true || echo false)" >> $GITHUB_OUTPUT
+
+      - name: Send status email
         env:
+          SMOKE_SUMMARY:   ${{ steps.smoke.outputs.summary }}
+          SMOKE_OUTCOME:   ${{ steps.smoke.outcome }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DISC_FETCHED:    ${{ steps.disc_fetch.outputs.fetched }}
           DISC_NEW_MSGS:   ${{ steps.disc_sync.outputs.new_msgs }}
@@ -144,6 +160,7 @@ jobs:
 
           # Collect step outcomes
           outcomes = {
+              'Smoke test':    os.environ.get('SMOKE_OUTCOME', 'unknown'),
               'Disc fetch':    os.environ.get('DISC_FETCH_OUTCOME', 'unknown'),
               'Disc sync':     os.environ.get('DISC_SYNC_OUTCOME', 'unknown'),
               'RFC sync':      os.environ.get('SYNC_OUTCOME', 'unknown'),
@@ -186,12 +203,29 @@ jobs:
               except Exception:
                   return raw
 
+          def _format_smoke(raw_summary: str) -> str:
+              """Read smoke test JSON log and format per-test results."""
+              try:
+                  import json as _json
+                  d = _json.load(open('/tmp/dns_expert_smoke.log'))
+                  lines = []
+                  for name, r in d['results'].items():
+                      icon = '✅' if r['passed'] else '❌'
+                      detail = f"  — {r['detail'][:120]}" if not r['passed'] and r['detail'] else ''
+                      lines.append(f"  {icon}  {name}{detail}")
+                  return '\n          '.join(lines)
+              except Exception:
+                  return raw_summary or '(log unavailable)'
+
           body = textwrap.dedent(f"""\
           DNS-Expert Nightly Run — {now}
           Overall: {overall}
 
           ─── Steps ───────────────────────────────────
           {step_lines}
+
+          ─── Smoke test ({os.environ.get('SMOKE_SUMMARY', 'unknown')}) ──────────
+          {_format_smoke(os.environ.get('SMOKE_SUMMARY', ''))}
 
           ─── Corpus ──────────────────────────────────
           New list msgs:  {os.environ.get('DISC_NEW_MSGS', '0')} indexed ({os.environ.get('DISC_FETCHED', '0')} fetched via IMAP)
