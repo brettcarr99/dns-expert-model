@@ -47,6 +47,44 @@ dig +dnssec example.com @8.8.8.8 | dns-expert debug "Why is this returning SERVF
 
 ---
 
+## 🔄 Keeping the Knowledge Base Up to Date
+
+The knowledge base (`dns_knowledge.dat`) is updated nightly — new DNS RFCs and mailing list discussions from dnsop, dd, dns-privacy, dns-oarc, and ripe/dns-wg are indexed automatically each night at 02:00 UTC and published as a [GitHub Release](https://github.com/brettcarr99/dns-expert-model/releases/latest).
+
+**Your local copy is static until you update it.** Run this any time to pull the latest:
+
+```bash
+dns-expert update
+```
+
+Example output:
+```
+DNS-Expert Knowledge Base Update
+========================================
+Source : https://github.com/brettcarr99/dns-expert-model/releases/latest/download/dns_knowledge.dat
+Target : ~/.dns-expert/dns_knowledge.db
+Current: 48,230 chunks
+
+Downloading latest knowledge vault...
+  100% (52 MB / 52 MB)
+  Download complete.
+Decrypting...
+
+========================================
+✓ Update complete.
+  Chunks: 48,230 → 53,227  (+4,997)
+========================================
+```
+
+**To stay current automatically**, add a cron job or launchd entry:
+
+```bash
+# Run update every day at 03:00 (after the nightly build completes at ~02:30 UTC)
+0 3 * * * /usr/bin/env dns-expert update
+```
+
+---
+
 ## 🛠️ CLI & Slash Commands
 
 Inside the interactive chat (`dns-expert`):

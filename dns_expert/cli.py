@@ -235,6 +235,8 @@ class DNSExpertCLI:
   [bold yellow]/clear[/bold yellow]             Reset conversation history
   [bold yellow]/help[/bold yellow]              Show this help menu
   [bold yellow]/quit[/bold yellow]              Exit DNS-Expert
+
+Run [bold yellow]dns-expert update[/bold yellow] from your shell to download the latest knowledge base.
 """
         if HAS_RICH and console:
             console.print(help_text)
@@ -242,9 +244,90 @@ class DNSExpertCLI:
             print(help_text)
 
 
+RELEASE_URL = "https://github.com/brettcarr99/dns-expert-model/releases/latest/download/dns_knowledge.dat"
+
+
+def cmd_update(force: bool = False) -> None:
+    """Download the latest dns_knowledge.dat from GitHub Releases and install it."""
+    import shutil
+    import tempfile
+    import urllib.request
+    from pathlib import Path
+    from dns_expert.knowledge.crypto import decrypt_file
+
+    dat_path = DEFAULT_DATA_DIR / "dns_knowledge.dat"
+    db_path  = DEFAULT_DATA_DIR / "dns_knowledge.db"
+    DEFAULT_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Snapshot current chunk count
+    chunks_before = 0
+    if db_path.exists():
+        try:
+            from dns_expert.knowledge.db import KnowledgeDB
+            chunks_before = KnowledgeDB(db_path=db_path).get_stats()["total_chunks"]
+        except Exception:
+            pass
+
+    print("DNS-Expert Knowledge Base Update")
+    print("=" * 40)
+    print(f"Source : {RELEASE_URL}")
+    print(f"Target : {db_path}")
+    if chunks_before:
+        print(f"Current: {chunks_before:,} chunks")
+    print()
+
+    # Download to a temp file so we don't corrupt the existing dat on failure
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".dat")
+    tmp.close()
+    try:
+        print("Downloading latest knowledge vault...", flush=True)
+
+        def _progress(block_num, block_size, total_size):
+            if total_size > 0:
+                pct = min(100, block_num * block_size * 100 // total_size)
+                print(f"\r  {pct}% ({block_num * block_size // (1024*1024)} MB / {total_size // (1024*1024)} MB)   ",
+                      end="", flush=True)
+
+        urllib.request.urlretrieve(RELEASE_URL, tmp.name, reporthook=_progress)
+        print("\r  Download complete.                          ")
+
+        # Decrypt
+        print("Decrypting...", flush=True)
+        decrypt_file(input_file=Path(tmp.name), output_file=db_path)
+
+        # Swap dat file into place
+        shutil.move(tmp.name, str(dat_path))
+
+    except Exception as e:
+        import os as _os
+        _os.unlink(tmp.name)
+        print(f"\n[!] Update failed: {e}")
+        print(f"    Manual download: https://github.com/brettcarr99/dns-expert-model/releases/latest")
+        sys.exit(1)
+
+    # Report
+    chunks_after = 0
+    try:
+        from dns_expert.knowledge.db import KnowledgeDB
+        chunks_after = KnowledgeDB(db_path=db_path).get_stats()["total_chunks"]
+    except Exception:
+        pass
+
+    print()
+    print("=" * 40)
+    print(f"✓ Update complete.")
+    if chunks_before and chunks_after:
+        delta = chunks_after - chunks_before
+        sign  = "+" if delta >= 0 else ""
+        print(f"  Chunks: {chunks_before:,} → {chunks_after:,}  ({sign}{delta:,})")
+    elif chunks_after:
+        print(f"  Chunks: {chunks_after:,}")
+    print("=" * 40)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="DNS-Expert: Local AI Assistant for DNS Engineers")
-    parser.add_argument("subcommand", nargs="?", choices=["chat", "ask", "debug", "rfc", "stats"], default="chat", help="Subcommand to run")
+    parser.add_argument("subcommand", nargs="?", choices=["chat", "ask", "debug", "rfc", "stats", "update"], default="chat", help="Subcommand to run")
     parser.add_argument("query_text", nargs="*", help="Query text or RFC number")
     parser.add_argument("--model", "-m", type=str, default=None, help="Ollama model name to use")
     parser.add_argument("--db", type=str, default=None, help="Path to knowledge database")
@@ -293,6 +376,9 @@ def main() -> None:
         print(f"With Vectors: {stats['chunks_with_embeddings']}")
         print(f"By Source: {stats['by_source']}")
         print(f"By Vendor: {stats['by_vendor']}")
+
+    elif args.subcommand == "update":
+        cmd_update()
 
 
 if __name__ == "__main__":

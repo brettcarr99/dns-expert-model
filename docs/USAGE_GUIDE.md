@@ -89,6 +89,46 @@ Prints knowledge base statistics:
 dns-expert stats
 ```
 
+### 5. `dns-expert update`
+Downloads the latest knowledge vault from GitHub Releases and installs it locally.
+The knowledge base is rebuilt nightly at 02:00 UTC — run this any time to pull
+new RFCs and mailing list discussions indexed since your last update:
+
+```bash
+dns-expert update
+```
+
+Example output:
+```
+DNS-Expert Knowledge Base Update
+========================================
+Source : https://github.com/brettcarr99/dns-expert-model/releases/latest/download/dns_knowledge.dat
+Target : ~/.dns-expert/dns_knowledge.db
+Current: 48,230 chunks
+
+Downloading latest knowledge vault...
+  100% (52 MB / 52 MB)
+  Download complete.
+Decrypting...
+
+========================================
+✓ Update complete.
+  Chunks: 48,230 → 53,227  (+4,997)
+========================================
+```
+
+The knowledge base covers:
+- All DNS-relevant RFCs (updated nightly from rfc-editor.org)
+- IETF dnsop, dd, and dns-privacy mailing lists
+- DNS-OARC operations list
+- RIPE NCC dns-wg list
+
+**To stay current automatically**, add a daily cron job:
+```bash
+# Update at 03:00 each day (after the nightly build completes at ~02:30 UTC)
+0 3 * * * /usr/bin/env dns-expert update
+```
+
 ---
 
 ## 4. Practical Workflows & Scenarios
