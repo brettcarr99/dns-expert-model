@@ -43,6 +43,32 @@ class DNSExpertCLI:
             print(f"[!] Warning: Unable to connect to Ollama at {self.client.host}.")
             print("    Make sure Ollama is running (ollama serve or Ollama desktop app).\n")
 
+    def _expand_meeting_query(self, query: str) -> str:
+        """Rewrite 'most recent / latest IETF meeting' to include the actual meeting number."""
+        import re
+        lower = query.lower()
+        temporal = ('most recent', 'latest', 'current', 'last ietf', 'newest')
+        meeting_words = ('ietf', 'meeting', 'dnsop meeting', 'wg meeting')
+        if any(m in lower for m in meeting_words) and any(t in lower for t in temporal):
+            try:
+                stats = self.db.get_stats()
+                # Find highest meeting number from source breakdown
+                import sqlite3 as _sq
+                con = _sq.connect(str(self.db.db_path))
+                row = con.execute("""
+                    SELECT MAX(CAST(SUBSTR(source_id, 9,
+                        INSTR(SUBSTR(source_id, 9), '/') - 1) AS INTEGER))
+                    FROM documents WHERE source_type = 'meeting'
+                """).fetchone()
+                con.close()
+                if row and row[0]:
+                    num = int(row[0])
+                    # Append meeting number so BM25 + vector search can find it
+                    return f"{query} IETF {num}"
+            except Exception:
+                pass
+        return query
+
     def run_repl(self) -> None:
         best_model = self.client.get_best_available_model()
         db_stats = self.db.get_stats()
@@ -99,10 +125,16 @@ class DNSExpertCLI:
         if HAS_RICH and console:
             console.print(f"\n[dim]Searching DNS knowledge base...[/dim]")
 
+        # Rewrite temporal IETF meeting references before searching.
+        # "most recent / latest / current IETF meeting" won't match IETF 127
+        # by vector similarity — inject the actual meeting number so the
+        # search engine can find the right chunks.
+        search_query = self._expand_meeting_query(user_query)
+
         # 1. Retrieve relevant chunks
         try:
             chunks = self.search_engine.search(
-                query=user_query,
+                query=search_query,
                 top_k=6,
                 source_type=src_type,
                 vendor=vend,
