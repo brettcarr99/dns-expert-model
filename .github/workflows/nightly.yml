@@ -41,7 +41,9 @@ jobs:
           cd ~/dns-experts
           OLLAMA_HOST=http://127.0.0.1:11434 .venv/bin/python sync_discussions.py 2>&1 | tee /tmp/dns_expert_disc_sync.log
           NEW_MSGS=$(grep -oE '^[0-9]+ new messages indexed' /tmp/dns_expert_disc_sync.log | grep -oE '^[0-9]+' || echo "0")
+          PER_LIST=$(grep '^Per-list:' /tmp/dns_expert_disc_sync.log | sed 's/Per-list: //' || echo "")
           echo "new_msgs=$NEW_MSGS" >> $GITHUB_OUTPUT
+          echo "per_list=$PER_LIST" >> $GITHUB_OUTPUT
 
       - name: Run incremental RFC sync
         id: sync
@@ -115,6 +117,7 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DISC_FETCHED:    ${{ steps.disc_fetch.outputs.fetched }}
           DISC_NEW_MSGS:   ${{ steps.disc_sync.outputs.new_msgs }}
+          DISC_PER_LIST:   ${{ steps.disc_sync.outputs.per_list }}
           SYNC_ADDED:    ${{ steps.sync.outputs.added }}
           SYNC_NEW_RFCS: ${{ steps.sync.outputs.new_rfcs }}
           SYNC_MAX_RFC:  ${{ steps.sync.outputs.max_rfc }}
@@ -171,6 +174,18 @@ jobs:
               for k, v in outcomes.items()
           )
 
+          def _format_per_list(raw: str) -> str:
+              """Format the per-list dict string into readable lines."""
+              if not raw:
+                  return ''
+              try:
+                  import ast
+                  d = ast.literal_eval(raw)
+                  lines = [f"    {k}: +{v}" for k, v in d.items() if v > 0]
+                  return '\n          '.join(lines) if lines else '    (no new messages)'
+              except Exception:
+                  return raw
+
           body = textwrap.dedent(f"""\
           DNS-Expert Nightly Run — {now}
           Overall: {overall}
@@ -179,7 +194,8 @@ jobs:
           {step_lines}
 
           ─── Corpus ──────────────────────────────────
-          New list msgs:  {os.environ.get('DISC_NEW_MSGS', 'unknown')} indexed ({os.environ.get('DISC_FETCHED', '0')} fetched)
+          New list msgs:  {os.environ.get('DISC_NEW_MSGS', '0')} indexed ({os.environ.get('DISC_FETCHED', '0')} fetched via IMAP)
+          {_format_per_list(os.environ.get('DISC_PER_LIST', ''))}
           New RFCs:      {os.environ.get('SYNC_NEW_RFCS', 'unknown')}
           New chunks:    {os.environ.get('SYNC_ADDED', 'unknown')}
           Current to:    {os.environ.get('SYNC_MAX_RFC', 'unknown')}
