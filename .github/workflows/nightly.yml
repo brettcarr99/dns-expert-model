@@ -127,6 +127,7 @@ jobs:
           echo "passed=$([ $SMOKE_RC -eq 0 ] && echo true || echo false)" >> $GITHUB_OUTPUT
 
       - name: Send status email
+        if: always()
         env:
           SMOKE_SUMMARY:   ${{ steps.smoke.outputs.summary }}
           SMOKE_OUTCOME:   ${{ steps.smoke.outcome }}
