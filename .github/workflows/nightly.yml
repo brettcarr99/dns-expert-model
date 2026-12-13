@@ -18,6 +18,8 @@ jobs:
     name: Corpus Sync & Eval
     runs-on: [self-hosted, dns-expert-mini]
     timeout-minutes: 120
+    permissions:
+      contents: write   # required for gh release create / upload
 
     steps:
       - uses: actions/checkout@v4
