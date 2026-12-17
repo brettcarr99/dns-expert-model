@@ -277,6 +277,17 @@ Run [bold yellow]dns-expert update[/bold yellow] from your shell to download the
 
 
 RELEASE_URL = "https://github.com/brettcarr99/dns-expert-model/releases/latest/download/dns_knowledge.dat"
+REPO_API_URL = "https://api.github.com/repos/brettcarr99/dns-expert-model/releases/latest"
+
+
+def _get_release_assets():
+    """Return sorted list of (name, download_url) for the latest release assets."""
+    import json as _json
+    import urllib.request as _req
+    r = _req.Request(REPO_API_URL, headers={"User-Agent": "dns-expert-update"})
+    with _req.urlopen(r, timeout=15) as resp:
+        data = _json.loads(resp.read().decode())
+    return [(a["name"], a["browser_download_url"]) for a in data.get("assets", [])]
 
 
 def cmd_update(force: bool = False) -> None:
@@ -300,39 +311,98 @@ def cmd_update(force: bool = False) -> None:
         except Exception:
             pass
 
+    # Discover release assets — detect multi-part vs single-file layout
+    try:
+        assets = _get_release_assets()
+    except Exception as e:
+        print(f"[!] Failed to query release assets: {e}")
+        sys.exit(1)
+
+    part_assets = sorted(
+        [(name, url) for name, url in assets if name.startswith("dns_knowledge.dat.part")],
+        key=lambda x: x[0],
+    )
+    single_asset = next(((name, url) for name, url in assets if name == "dns_knowledge.dat"), None)
+
+    if part_assets:
+        mode = "multi"
+    elif single_asset:
+        mode = "single"
+    else:
+        print("[!] No dns_knowledge.dat or dns_knowledge.dat.part* assets found in latest release.")
+        print(f"    Check: https://github.com/brettcarr99/dns-expert-model/releases/latest")
+        sys.exit(1)
+
     print("DNS-Expert Knowledge Base Update")
     print("=" * 40)
-    print(f"Source : {RELEASE_URL}")
+    if mode == "multi":
+        print(f"Mode   : multi-part ({len(part_assets)} parts)")
+        for name, url in part_assets:
+            print(f"  {name}")
+    else:
+        assert single_asset is not None
+        print(f"Source : {single_asset[1]}")
     print(f"Target : {db_path}")
     if chunks_before:
         print(f"Current: {chunks_before:,} chunks")
     print()
 
-    # Download to a temp file so we don't corrupt the existing dat on failure
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".dat")
-    tmp.close()
+    tmp_parts = []
+    download_path = None
     try:
-        print("Downloading latest knowledge vault...", flush=True)
-
-        def _progress(block_num, block_size, total_size):
+        def _progress(block_num, block_size, total_size, label=""):
             if total_size > 0:
                 pct = min(100, block_num * block_size * 100 // total_size)
-                print(f"\r  {pct}% ({block_num * block_size // (1024*1024)} MB / {total_size // (1024*1024)} MB)   ",
-                      end="", flush=True)
+                mb_done  = block_num * block_size // (1024 * 1024)
+                mb_total = total_size // (1024 * 1024)
+                print(f"\r  {label}{pct}% ({mb_done} MB / {mb_total} MB)   ", end="", flush=True)
 
-        urllib.request.urlretrieve(RELEASE_URL, tmp.name, reporthook=_progress)
-        print("\r  Download complete.                          ")
+        if mode == "multi":
+            for i, (name, url) in enumerate(part_assets, 1):
+                tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f".dat.p{i}")
+                tmp.close()
+                tmp_parts.append(Path(tmp.name))
+                label = f"part {i}/{len(part_assets)}: "
+                print(f"Downloading {name}...", flush=True)
+                urllib.request.urlretrieve(url, tmp.name,
+                                           reporthook=lambda b, bs, ts, lbl=label: _progress(b, bs, ts, lbl))
+                mb = Path(tmp.name).stat().st_size / (1024 * 1024)
+                print(f"\r  part {i}/{len(part_assets)}: {mb:.0f} MB downloaded.                       ")
+
+            print("Concatenating parts...", flush=True)
+            tmp_combined = tempfile.NamedTemporaryFile(delete=False, suffix=".dat")
+            tmp_combined.close()
+            download_path = Path(tmp_combined.name)
+            with open(download_path, "wb") as out_f:
+                for part_path in tmp_parts:
+                    with open(part_path, "rb") as pf:
+                        shutil.copyfileobj(pf, out_f)
+            for p in tmp_parts:
+                p.unlink(missing_ok=True)
+            tmp_parts = []
+            print("  Concatenation complete.")
+        else:
+            assert single_asset is not None
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".dat")
+            tmp.close()
+            download_path = Path(tmp.name)
+            print("Downloading latest knowledge vault...", flush=True)
+            urllib.request.urlretrieve(single_asset[1], tmp.name, reporthook=_progress)
+            print("\r  Download complete.                          ")
 
         # Decrypt
         print("Decrypting...", flush=True)
-        decrypt_file(input_file=Path(tmp.name), output_file=db_path)
+        decrypt_file(input_file=download_path, output_file=db_path)
 
         # Swap dat file into place
-        shutil.move(tmp.name, str(dat_path))
+        shutil.move(str(download_path), str(dat_path))
+        download_path = None
 
     except Exception as e:
-        import os as _os
-        _os.unlink(tmp.name)
+        for p in tmp_parts:
+            p.unlink(missing_ok=True)
+        if download_path and download_path.exists():
+            download_path.unlink(missing_ok=True)
         print(f"\n[!] Update failed: {e}")
         print(f"    Manual download: https://github.com/brettcarr99/dns-expert-model/releases/latest")
         sys.exit(1)

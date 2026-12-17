@@ -119,16 +119,44 @@ jobs:
         run: |
           VERSION="v$(date +%Y.%m.%d)"
           TOTAL=$(python3 -c "import json; m=json.load(open('${HOME}/dns-experts/corpus_manifest.json')); print(m['total_chunks'])" 2>/dev/null || echo "unknown")
-          if gh release create "$VERSION" ~/dns-experts/dns_knowledge.dat \
+
+          # Split dat into ≤1.8 GB parts (GitHub release asset hard limit is 2 GB)
+          cd ~/dns-experts
+          rm -f dns_knowledge.dat.splitpart* dns_knowledge.dat.part*
+          split -b 1887436800 dns_knowledge.dat dns_knowledge.dat.splitpart
+          i=1
+          for f in dns_knowledge.dat.splitpart*; do
+            mv "$f" "dns_knowledge.dat.part${i}"
+            i=$((i+1))
+          done
+          NUM_PARTS=$(ls dns_knowledge.dat.part* 2>/dev/null | wc -l | tr -d ' ')
+          echo "Split dns_knowledge.dat into ${NUM_PARTS} part(s)"
+
+          PART_FILES=$(ls dns_knowledge.dat.part*)
+
+          if gh release create "$VERSION" $PART_FILES \
             --title "$VERSION — nightly corpus update" \
-            --notes "Automated nightly corpus sync. Total chunks: ${TOTAL}. See corpus_manifest.json for full source details." \
+            --notes "Automated nightly corpus sync. Total chunks: ${TOTAL}. ${NUM_PARTS}-part archive. See corpus_manifest.json for full source details." \
             --latest; then
-            echo "tag=$VERSION (new release)" >> $GITHUB_OUTPUT
+            echo "tag=$VERSION (new release, ${NUM_PARTS} parts)" >> $GITHUB_OUTPUT
           else
-            # Release already exists for today (re-run)
-            gh release upload "$VERSION" ~/dns-experts/dns_knowledge.dat --clobber 2>/dev/null || true
-            echo "tag=$VERSION (updated existing)" >> $GITHUB_OUTPUT
+            # Release already exists for today (re-run) — re-upload parts
+            UPLOAD_FAILED=false
+            for f in dns_knowledge.dat.part*; do
+              if ! gh release upload "$VERSION" "$f" --clobber; then
+                echo "ERROR: Failed to upload $f to release $VERSION" >&2
+                UPLOAD_FAILED=true
+              fi
+            done
+            if [ "$UPLOAD_FAILED" = "true" ]; then
+              echo "tag=$VERSION (re-upload FAILED)" >> $GITHUB_OUTPUT
+              exit 1
+            fi
+            echo "tag=$VERSION (updated existing, ${NUM_PARTS} parts)" >> $GITHUB_OUTPUT
           fi
+
+          # Cleanup split parts (keep only the original dat for local use)
+          rm -f dns_knowledge.dat.part*
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
