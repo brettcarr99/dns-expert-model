@@ -165,7 +165,7 @@ jobs:
         if: always()
         run: |
           cd ~/dns-experts
-          OLLAMA_HOST=http://127.0.0.1:11434 python3 scripts/smoke_test.py 2>&1 | tee /tmp/dns_expert_smoke_run.log
+          OLLAMA_HOST=http://127.0.0.1:11434 .venv/bin/python scripts/smoke_test.py 2>&1 | tee /tmp/dns_expert_smoke_run.log
           SMOKE_RC=${PIPESTATUS[0]}
           SMOKE_SUMMARY=$(python3 -c "
           import json
