@@ -23,6 +23,11 @@ import urllib.request
 from pathlib import Path
 
 BASE_DIR   = Path('/Users/brettcarr/dns-experts')
+# Ensure the project root is on sys.path so `dns_expert` is importable
+# regardless of which directory the script is invoked from.
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
 VENV_PY    = BASE_DIR / '.venv/bin/python'
 VENV_PY3   = BASE_DIR / '.venv/bin/python3'
 LOG_PATH   = Path('/tmp/dns_expert_smoke.log')
