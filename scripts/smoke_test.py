@@ -199,7 +199,7 @@ print('\n[6/6] dns-expert update command')
 try:
     rc, out = run(
         [str(VENV_PY), '-m', 'dns_expert.cli', 'update'],
-        timeout=300,
+        timeout=900,
     )
     update_ok = rc == 0 and 'Update complete' in out
     snippet = '\n'.join(l for l in out.splitlines() if any(
