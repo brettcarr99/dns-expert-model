@@ -74,6 +74,14 @@ class KnowledgeDB:
             except sqlite3.OperationalError:
                 pass  # column already exists
 
+            # Add UNIQUE index on source_id to prevent duplicate inserts (idempotent migration)
+            try:
+                con.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_docs_source_id_unique ON documents (source_id);
+                """)
+            except sqlite3.OperationalError:
+                pass  # index already exists or duplicates present (dedup needed first)
+
             con.execute("""
                 CREATE INDEX IF NOT EXISTS idx_docs_source ON documents (source_type, vendor);
             """)
@@ -161,7 +169,7 @@ class KnowledgeDB:
         with self._get_connection() as con:
             cur = con.execute(
                 """
-                INSERT INTO documents (source_type, source_id, title, section, vendor, date, url_or_path, content, embedding, content_hash)
+                INSERT OR IGNORE INTO documents (source_type, source_id, title, section, vendor, date, url_or_path, content, embedding, content_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (source_type, source_id, title, section, vendor, date, url_or_path, content, emb_blob, content_hash),
@@ -197,7 +205,7 @@ class KnowledgeDB:
         with self._get_connection() as con:
             con.executemany(
                 """
-                INSERT INTO documents (source_type, source_id, title, section, vendor, date, url_or_path, content, embedding, content_hash)
+                INSERT OR IGNORE INTO documents (source_type, source_id, title, section, vendor, date, url_or_path, content, embedding, content_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 rows,

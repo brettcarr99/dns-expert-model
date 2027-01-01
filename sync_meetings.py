@@ -117,7 +117,7 @@ def sync_meetings(dry_run: bool = False, since: int = 0):
                 mtype     = _material_type(txt_file.stem)
                 source_id = f'meeting/{num}/{wg}/{txt_file.stem}'
 
-                if source_id in existing_ids:
+                if any(sid.startswith(source_id + '-') for sid in existing_ids):
                     total_dup += 1
                     continue
 
