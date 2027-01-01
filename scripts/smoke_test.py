@@ -5,8 +5,9 @@ Tests:
   1. Unit tests (pytest) — parsers, search, CLI utils — no Ollama needed
   2. Release artifact — download latest dns_knowledge.dat, verify decrypt
   3. DB integrity — chunk counts reasonable, all source types present
-  4. RAG query — real query through Ollama + search, verify non-empty response
-  5. Update command — dns-expert update downloads and installs correctly
+  4. DB health — file size within limits, duplicate ratio <2%
+  5. RAG query — real query through Ollama + search, verify non-empty response
+  6. Update command — dns-expert update downloads and installs correctly
 
 Exit code: 0 = all passed, 1 = one or more failed.
 Writes a machine-readable summary to /tmp/dns_expert_smoke.log for the email step.
@@ -170,8 +171,57 @@ except Exception as e:
     record('db_integrity', False, traceback.format_exc())
 
 
+# ── 4. DB health: size + duplicate ratio ─────────────────────────────────────
+print('\n[5/7] DB health checks')
+try:
+    import sqlite3 as _sqlite3
+
+    # ── Size check ─────────────────────────────────────────────────────────
+    # After dedup the clean DB is ~1-2 GB.  Normal IETF-meeting growth adds
+    # ~0.7 GB per quarterly cycle; warn at 5 GB, fail at 10 GB.
+    SIZE_WARN_GB = 5.0
+    SIZE_FAIL_GB = 10.0
+    db_size_gb   = DEV_DB.stat().st_size / (1024 ** 3)
+
+    if db_size_gb >= SIZE_FAIL_GB:
+        size_ok     = False
+        size_detail = (f'{db_size_gb:.1f} GB ≥ {SIZE_FAIL_GB} GB hard limit — '
+                       'likely duplicate bloat; run scripts/dedup_db.py')
+    elif db_size_gb >= SIZE_WARN_GB:
+        size_ok     = False
+        size_detail = (f'{db_size_gb:.1f} GB ≥ {SIZE_WARN_GB} GB warning threshold — '
+                       'growth is faster than expected; check for duplicates')
+    else:
+        size_ok     = True
+        size_detail = f'{db_size_gb:.2f} GB — within normal range (<{SIZE_WARN_GB} GB)'
+
+    record('db_size', size_ok, size_detail)
+
+    # ── Duplicate ratio check ───────────────────────────────────────────────
+    # The sync_meetings.py startswith bug caused >90 % duplicates.
+    # Fail if >2 % of rows are duplicates — catches any regression early.
+    DUP_FAIL_PCT = 2.0
+    _con = _sqlite3.connect(str(DEV_DB))
+    total_rows  = _con.execute('SELECT COUNT(*) FROM documents').fetchone()[0]
+    unique_ids  = _con.execute('SELECT COUNT(DISTINCT source_id) FROM documents').fetchone()[0]
+    _con.close()
+    dup_pct = (total_rows - unique_ids) / max(total_rows, 1) * 100
+
+    dup_ok     = dup_pct <= DUP_FAIL_PCT
+    dup_detail = (f'{unique_ids:,} unique / {total_rows:,} total rows '
+                  f'({dup_pct:.2f}% duplicates)'
+                  + ('' if dup_ok else
+                     f' — exceeds {DUP_FAIL_PCT}% limit; run scripts/dedup_db.py'))
+
+    record('db_duplicate_ratio', dup_ok, dup_detail)
+
+except Exception as e:
+    record('db_size',            False, traceback.format_exc())
+    record('db_duplicate_ratio', False, traceback.format_exc())
+
+
 # ── 4. RAG query (live Ollama) ────────────────────────────────────────────────
-print('\n[5/6] RAG query test (live Ollama)')
+print('\n[6/7] RAG query test (live Ollama)')
 try:
     ollama_env = {'OLLAMA_HOST': 'http://127.0.0.1:11434'}
     rc, out = run(
@@ -195,7 +245,7 @@ except Exception as e:
 
 
 # ── 5. Update command ─────────────────────────────────────────────────────────
-print('\n[6/6] dns-expert update command')
+print('\n[7/7] dns-expert update command')
 try:
     rc, out = run(
         [str(VENV_PY), '-m', 'dns_expert.cli', 'update'],
