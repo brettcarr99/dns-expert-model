@@ -35,17 +35,29 @@ def main():
 
     # Step 1: Delete duplicate rows, keeping the MIN(id) per source_id.
     # The docs_ad trigger fires for each deleted row and updates the FTS index.
+    # Run in a loop — some duplicates survive the first pass when SQLite's NOT IN
+    # subquery result set is very large (observed with 400k+ rows).
     print('Step 1: Deleting duplicate rows (this triggers FTS updates — may take 10-20 min)…')
     t0 = time.time()
-    con.execute("""
-        DELETE FROM documents
-        WHERE id NOT IN (
-            SELECT MIN(id) FROM documents GROUP BY source_id
-        );
-    """)
-    con.commit()
+    pass_num = 0
+    total_deleted = 0
+    while True:
+        pass_num += 1
+        cur = con.execute("""
+            DELETE FROM documents
+            WHERE id NOT IN (
+                SELECT MIN(id) FROM documents GROUP BY source_id
+            );
+        """)
+        con.commit()
+        deleted = cur.rowcount
+        total_deleted += deleted
+        remaining = con.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        print(f'  Pass {pass_num}: deleted {deleted:,} rows  ({remaining:,} remaining)')
+        if deleted == 0:
+            break
     elapsed = time.time() - t0
-    print(f'  Done in {elapsed:.0f}s')
+    print(f'  Done in {elapsed:.0f}s — {total_deleted:,} total rows removed')
 
     total_after = con.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
     print(f'  Rows after delete: {total_after:,} (removed {total_before - total_after:,})')
